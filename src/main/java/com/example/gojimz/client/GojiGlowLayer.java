@@ -45,7 +45,7 @@ public class GojiGlowLayer extends GeoRenderLayer<GojiEntity> {
             visible.add("glow_stuff");
         }
 
-       bakedModel.topLevelBones()
+       applyVisibility(bakedModel.topLevelBones(), visible);
         RenderType glowType = RenderType.eyes(GLOW);
         getRenderer().reRender(bakedModel, poseStack, bufferSource, animatable, glowType,
                 bufferSource.getBuffer(glowType), partialTick, LightTexture.FULL_BRIGHT,
