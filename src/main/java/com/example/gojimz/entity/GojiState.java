@@ -22,7 +22,8 @@ public enum GojiState {
     BREATHING(320, "breathing", true, false, false),
     DEAD1(70, "death", false, false, true),
     DEAD2(1000, "death_still", true, false, true),
-    DEAD3(175, "awaken", false, false, true);
+    DEAD3(175, "awaken", false, false, true),
+    SPAWN_WATER(80, "spawn_in_water", false, false, false);
 
     private static final String PREFIX = "animation.gojidraw_g_minus_zero.";
 

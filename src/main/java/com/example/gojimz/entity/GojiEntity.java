@@ -1,16 +1,25 @@
 package com.example.gojimz.entity;
 
+import com.example.gojimz.GojiMZMod;
 import com.example.gojimz.GojiStats;
 import com.example.gojimz.GojiStats.AttackSpec;
 import com.example.gojimz.entity.ai.GojiChaseGoal;
 import com.example.gojimz.entity.ai.GojiMoveControl;
 import com.example.gojimz.entity.ai.GojiWanderGoal;
+import com.example.gojimz.net.GojiNet;
 import com.example.gojimz.registry.ModSounds;
+import com.example.gojimz.world.GojiDirector;
+import com.example.gojimz.world.GojiFx;
+import com.example.gojimz.world.GojiLoot;
+import com.example.gojimz.world.GojiSlot;
+import com.example.gojimz.world.GojiWorldTasks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -28,12 +37,15 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
-import net.minecraft.world.entity.ambient.AmbientCreature;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.AmbientCreature;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
@@ -52,6 +64,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import software.bernie.geckolib.animatable.GeoEntity;
@@ -66,7 +79,9 @@ import software.bernie.geckolib.util.GeckoLibUtil;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Stage 2: full Bedrock state machine (spawn, idle, attacks, roars, corpse and resurrection),
@@ -80,6 +95,12 @@ public class GojiEntity extends Monster implements GeoEntity {
             SynchedEntityData.defineId(GojiEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> DATA_BRUN =
             SynchedEntityData.defineId(GojiEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> DATA_GLOW =
+            SynchedEntityData.defineId(GojiEntity.class, EntityDataSerializers.INT);
+
+    /** Tick of the heat ray animation at which dorsal glow stage 1..20 starts (timeline of the Bedrock animation). */
+    private static final int[] GLOW_TICKS = {10, 35, 73, 105, 133, 164, 184, 197, 209, 222,
+            230, 240, 250, 265, 278, 294, 302, 303, 308, 321};
 
     private static final String ANIM = "animation.gojidraw_g_minus_zero.";
     private static final RawAnimation IDLE_ANIM = RawAnimation.begin().thenLoop(ANIM + "idle");
@@ -104,6 +125,16 @@ public class GojiEntity extends Monster implements GeoEntity {
     private float regenPerStep;
     private int stepCounter;
     private final ArrayDeque<int[]> columns = new ArrayDeque<>();   // {x, y0, y1, z} still to clear
+    private final Map<Long, Integer> pathDone = new HashMap<>();    // columns already queued by the walking path
+    private static final double PATH_APOTHEM = GojiStats.PATH_RADIUS * Math.cos(Math.toRadians(36.0D));
+    private static final double[][] PATH_NORMALS = new double[5][2];
+
+    static {
+        for (int k = 0; k < 5; k++) {
+            PATH_NORMALS[k][0] = Math.cos(Math.toRadians(36.0D + 72.0D * k));
+            PATH_NORMALS[k][1] = Math.sin(Math.toRadians(36.0D + 72.0D * k));
+        }
+    }
     private List<List<int[]>> tailBuckets;
     private int tailBaseX;
     private int tailBaseY;
@@ -138,6 +169,7 @@ public class GojiEntity extends Monster implements GeoEntity {
         this.entityData.define(DATA_STATE, GojiState.SPAWNING.ordinal());
         this.entityData.define(DATA_SWIM, false);
         this.entityData.define(DATA_BRUN, false);
+        this.entityData.define(DATA_GLOW, 0);
     }
 
     @Override
@@ -176,6 +208,15 @@ public class GojiEntity extends Monster implements GeoEntity {
 
     private void setBrun(boolean brun) {
         this.entityData.set(DATA_BRUN, brun);
+    }
+
+    /** How many dorsal plates are lit (0 - 20) during the heat ray charge. */
+    public int getGlowStage() {
+        return this.entityData.get(DATA_GLOW);
+    }
+
+    private void setGlow(int stage) {
+        this.entityData.set(DATA_GLOW, stage);
     }
 
     public boolean isSwimMode() {
@@ -239,8 +280,36 @@ public class GojiEntity extends Monster implements GeoEntity {
         return !e.getTags().contains("godzilla_non_hostile") && !e.getTags().contains("dummy");
     }
 
-    private static boolean canHarm(LivingEntity e) {
+    public static boolean canHarm(LivingEntity e) {
         return e.isAlive() && !(e instanceof GojiEntity) && !e.getTags().contains("dummy");
+    }
+
+    /** True once the director has told him to lose interest or leave. */
+    public boolean isLeaving() {
+        return this.getTags().contains(GojiDirector.LEAVING_TAG) || this.getTags().contains(GojiDirector.LOST_TAG);
+    }
+
+    @Override
+    public void setTarget(LivingEntity target) {
+        super.setTarget(isLeaving() ? null : target);
+    }
+
+    /** Called by the director for a village event: he arrives roaring. */
+    public void startLandSpawn() {
+        setState(GojiState.ROAR2);
+        enterBrun();
+    }
+
+    /** Called by the director for the shore event: he rises out of the water, then roars. */
+    public void startOceanSpawn() {
+        this.entityData.set(DATA_SWIM, true);
+        setState(GojiState.SPAWN_WATER);
+    }
+
+    @Override
+    public void die(DamageSource source) {
+        super.die(source);
+        GojiDirector.markKilled(this.getUUID());
     }
 
     @Override
@@ -354,8 +423,10 @@ public class GojiEntity extends Monster implements GeoEntity {
         this.regenerating = false;
         this.pool = 1.0F;
         this.setTarget(null);
+        GojiDirector.markKilled(this.getUUID());
         this.setBrun(false);
         this.heatRayCooldown = 0;
+        setGlow(0);
         this.setState(GojiState.DEAD1);
     }
 
@@ -390,7 +461,10 @@ public class GojiEntity extends Monster implements GeoEntity {
     private void burnCorpse() {
         this.level().playSound(null, this.getX(), this.getY(), this.getZ(),
                 SoundEvents.FLINTANDSTEEL_USE, SoundSource.HOSTILE, 8.0F, 1.0F);
-        // TODO stage 4: drop the loot (godzilla_flash and dorsal_plate_specimen) once those items exist.
+        if (this.level() instanceof ServerLevel serverLevel) {
+            GojiLoot.dropCorpseLoot(serverLevel, this);
+        }
+        GojiDirector.markKilled(this.getUUID());
         this.discard();
     }
 
@@ -438,6 +512,12 @@ public class GojiEntity extends Monster implements GeoEntity {
         tickRegen();
         tickCorpse(s);
         tickTerrain();
+        if (this.tickCount % 3 == 0) {
+            tickPath();
+        }
+        if (this.tickCount % 100 == 0) {
+            GojiSlot.update(this);
+        }
         if (this.tickCount % 10 == 0) {
             updateSwimMode();
             updateBossBar();
@@ -451,6 +531,29 @@ public class GojiEntity extends Monster implements GeoEntity {
             case STOMP -> tickStrike(32, -7.0D, 0.0D, 10.0D, GojiStats.STOMP, true);
             case STOMP2 -> tickStrike(32, 7.0D, 0.0D, 10.0D, GojiStats.STOMP, true);
             case TAIL -> tickTail();
+            case HEAT_RAY -> tickHeatRay();
+            case SPAWNING -> {
+                if (this.stateTicks == 67) {
+                    shake(100.0D, 1.0F, 1.0D);
+                } else if (this.stateTicks == 69) {
+                    shake(100.0D, 0.7F, 9.0D);
+                }
+            }
+            case ROAR -> {
+                if (this.stateTicks == 30) {
+                    shake(100.0D, 0.7F, 9.0D);
+                }
+            }
+            case ROAR2 -> {
+                if (this.stateTicks == 40) {
+                    shake(100.0D, 0.7F, 9.0D);
+                }
+            }
+            case DEAD3 -> {
+                if (this.stateTicks == 1) {
+                    shake(100.0D, 0.5F, 4.0D);
+                }
+            }
             default -> { }
         }
         tickSteps(s);
@@ -464,10 +567,12 @@ public class GojiEntity extends Monster implements GeoEntity {
     private void finishState(GojiState s) {
         switch (s) {
             case HEAT_RAY -> {
+                setGlow(0);
                 setState(GojiState.BREATHING);
                 enterBrun();
             }
             case BREATHING -> enterRoar();
+            case SPAWN_WATER -> enterRoar();
             case DEAD1 -> setState(GojiState.DEAD2);
             case DEAD2 -> setState(GojiState.DEAD3);
             case DEAD3 -> {
@@ -539,6 +644,7 @@ public class GojiEntity extends Monster implements GeoEntity {
             Vec3 center = offset(left, up, forward);
             dealDamage(center, spec.damageRadius(), spec.damage());
             knockback(center, spec.knockbackRadius(), spec.knockbackForce(), spec.knockbackUp());
+            shake(spec == GojiStats.STOMP ? 100.0D : 30.0D, 0.5F, 1.0D);
             if (crater) {
                 startCrater(center.x, Mth.floor(this.getY()), center.z);
             }
@@ -556,6 +662,7 @@ public class GojiEntity extends Monster implements GeoEntity {
             Vec3 center = offset(0.0D, 13.0D, 0.0D);
             dealDamage(center, GojiStats.TAIL.damageRadius(), GojiStats.TAIL.damage());
             knockback(center, GojiStats.TAIL.knockbackRadius(), GojiStats.TAIL.knockbackForce(), GojiStats.TAIL.knockbackUp());
+            shake(50.0D, 0.7F, 1.0D);
         }
     }
 
@@ -570,6 +677,7 @@ public class GojiEntity extends Monster implements GeoEntity {
         if (++this.stepCounter >= GojiStats.STEP_INTERVAL_TICKS) {
             this.stepCounter = 0;
             dealDamage(this.position(), GojiStats.STEP_RADIUS, GojiStats.STEP_DAMAGE);
+            shake(80.0D, 0.7F, 1.0D);
         }
     }
 
@@ -591,11 +699,200 @@ public class GojiEntity extends Monster implements GeoEntity {
     }
 
     // ------------------------------------------------------------------------------------------
+    // heat ray: dorsal plates charge, breath split at 22.25 s, nuke at 26 s, fallout right after
+    // ------------------------------------------------------------------------------------------
+
+    private void tickHeatRay() {
+        int t = this.stateTicks;
+        if (t == 2) {
+            broadcastSound(ModSounds.get("entity.gojidraw_minus_zero.nuke_theme"), 500.0D);
+            stopSpawnTheme(500.0D);
+        }
+        if (t < 300) {
+            faceTarget();
+        }
+        for (int i = 0; i < GLOW_TICKS.length; i++) {
+            if (t == GLOW_TICKS[i]) {
+                setGlow(i + 1);
+            }
+        }
+        if (t == 437) {
+            shake(100.0D, 1.0F, 0.3D);
+        }
+        if (t == 445) {
+            shake(100.0D, 0.7F, 5.0D);
+            if (this.level() instanceof ServerLevel serverLevel) {
+                GojiWorldTasks.startBreathSplit(serverLevel, this.getUUID(), this.position(), this.getYRot());
+            }
+        }
+        if (t == 520) {
+            detonateNuke();
+        }
+        if (t == 521 && this.level() instanceof ServerLevel serverLevel) {
+            GojiWorldTasks.startFallout(serverLevel, this.position());
+        }
+    }
+
+    private void detonateNuke() {
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        double yaw = Math.toRadians(this.getYRot());
+        int cx = Mth.floor(this.getX() - Math.sin(yaw) * GojiStats.NUKE_FORWARD);
+        int cz = Mth.floor(this.getZ() + Math.cos(yaw) * GojiStats.NUKE_FORWARD);
+        int cy = Mth.floor(this.getY());
+
+        GojiWorldTasks.startNuke(serverLevel, cx, cy, cz);
+        GojiNet.sendNear(serverLevel, this.position(), 600.0D, GojiNet.flash(2, 32, 20));
+        shake(100.0D, 0.5F, 10.0D);
+        GojiFx.nuke(serverLevel, cx, cy, cz);
+
+        if (GojiStats.KILLS_ENDER_DRAGONS) {
+            AABB box = new AABB(this.position(), this.position()).inflate(300.0D);
+            for (EnderDragon dragon : serverLevel.getEntitiesOfClass(EnderDragon.class, box)) {
+                dragon.kill();
+            }
+        }
+
+        Vec3 blast = this.position().add(0.0D, GojiStats.NUKE_DAMAGE_UP, 0.0D);
+        dealDamage(blast, GojiStats.NUKE_DAMAGE_RADIUS, GojiStats.NUKE_DAMAGE);
+
+        // poison for everything alive within 500 blocks (not other Godzillas, not creative / spectator players)
+        double r2 = (double) GojiStats.EFFECT_RADIUS * GojiStats.EFFECT_RADIUS;
+        AABB wide = new AABB(this.position(), this.position()).inflate(GojiStats.EFFECT_RADIUS);
+        for (LivingEntity e : serverLevel.getEntitiesOfClass(LivingEntity.class, wide)) {
+            if (e instanceof GojiEntity || e.distanceToSqr(this.position()) > r2) {
+                continue;
+            }
+            if (e instanceof Player player && (player.isCreative() || player.isSpectator())) {
+                continue;
+            }
+            e.addEffect(new MobEffectInstance(MobEffects.POISON, GojiStats.POISON_TICKS, GojiStats.POISON_AMPLIFIER, false, false));
+        }
+
+        // firing it costs him health (gojidraw:self_inflict)
+        if (this.pool > GojiStats.SELF_INFLICT) {
+            this.pool -= GojiStats.SELF_INFLICT;
+        }
+        GojiLoot.dropNukeLoot(serverLevel, this);
+    }
+
+    private void stopSpawnTheme(double radius) {
+        if (!(this.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        ClientboundStopSoundPacket packet = new ClientboundStopSoundPacket(
+                new ResourceLocation(GojiMZMod.MODID, "entity.gojidraw_minus_zero.spawn_theme"), SoundSource.HOSTILE);
+        for (ServerPlayer player : serverLevel.players()) {
+            if (player.distanceToSqr(this) <= radius * radius && !player.getTags().contains("no_theme")) {
+                player.connection.send(packet);
+            }
+        }
+    }
+
+    private void shake(double radius, float intensity, double seconds) {
+        if (this.level() instanceof ServerLevel serverLevel) {
+            GojiNet.sendNear(serverLevel, this.position(), radius, GojiNet.shake(intensity, seconds));
+        }
+    }
+
+    /** Used by the /gojimz test command. */
+    public void debugHeatRay() {
+        if (!getState().corpse) {
+            this.regenerating = false;
+            this.heatRayCooldown = 0;
+            setBrun(false);
+            setState(GojiState.HEAT_RAY);
+        }
+    }
+
+    /** Used by the /gojimz test command. */
+    public void debugCorpse() {
+        if (!getState().corpse) {
+            startCorpse();
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // walking path (goji_path.js): a pentagon 13 blocks wide and 34 tall in front of him is flattened
+    // ------------------------------------------------------------------------------------------
+
+    private static boolean inPentagon(double u, double v) {
+        for (double[] n : PATH_NORMALS) {
+            if (u * n[0] + v * n[1] > PATH_APOTHEM) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void tickPath() {
+        if (!GojiStats.PATH_ENABLED || getState().corpse || isSwimMode() || this.isInWater()
+                || this.getTags().contains("goji_no_path") || !canGrief()) {
+            return;
+        }
+        if (this.getDeltaMovement().horizontalDistance() < GojiStats.PATH_MIN_SPEED) {
+            return;
+        }
+        Level level = this.level();
+        double yaw = Math.toRadians(this.getYRot());
+        double fx = -Math.sin(yaw);
+        double fz = Math.cos(yaw);
+        double rx = Math.cos(yaw);
+        double rz = Math.sin(yaw);
+        int baseY = Mth.floor(this.getY() + 0.1D);
+
+        // if the ground ahead is clearly higher he cuts a ramp up into it
+        int dir = 0;
+        int limitY = 0;
+        int ax = Mth.floor(this.getX() + fx * (GojiStats.PATH_RADIUS - 1));
+        int az = Mth.floor(this.getZ() + fz * (GojiStats.PATH_RADIUS - 1));
+        if (level.hasChunkAt(new BlockPos(ax, baseY, az))) {
+            int ahead = level.getHeight(Heightmap.Types.WORLD_SURFACE, ax, az);
+            if (ahead - this.getY() >= GojiStats.PATH_CLIMB_STEP) {
+                dir = 1;
+                limitY = ahead;
+            }
+        }
+
+        int lo = level.getMinBuildHeight() + 1;
+        int hi = level.getMaxBuildHeight() - 1 - GojiStats.PATH_HEIGHT;
+        int r = GojiStats.PATH_RADIUS;
+        int x0 = Mth.floor(this.getX() - r);
+        int x1 = Mth.floor(this.getX() + r);
+        int z0 = Mth.floor(this.getZ() - r);
+        int z1 = Mth.floor(this.getZ() + r);
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                double dx = x + 0.5D - this.getX();
+                double dz = z + 0.5D - this.getZ();
+                double u = dx * fx + dz * fz;
+                double w = dx * rx + dz * rz;
+                if (!inPentagon(u, w)) {
+                    continue;
+                }
+                int floor = baseY;
+                if (dir != 0 && u > 0.0D) {
+                    floor = Math.min(baseY + (int) Math.round(u), limitY);
+                }
+                floor = Math.max(lo, Math.min(hi, floor));
+                if (this.pathDone.putIfAbsent(BlockPos.asLong(x, floor, z), this.tickCount) == null) {
+                    this.columns.add(new int[] {x, floor, floor + GojiStats.PATH_HEIGHT, z});
+                }
+            }
+        }
+        if (this.tickCount % 600 < 3) {
+            int now = this.tickCount;
+            this.pathDone.values().removeIf(t -> now - t > 1200);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
     // attack helpers
     // ------------------------------------------------------------------------------------------
 
     /** Bedrock "^left ^up ^forward" relative to where he is facing. */
-    private Vec3 offset(double left, double up, double forward) {
+    public Vec3 offset(double left, double up, double forward) {
         double yaw = Math.toRadians(this.getYRot());
         double fx = -Math.sin(yaw);
         double fz = Math.cos(yaw);
@@ -738,7 +1035,8 @@ public class GojiEntity extends Monster implements GeoEntity {
 
     private void updateSwimMode() {
         boolean wantSwim = !getState().corpse
-                && this.level().getFluidState(this.blockPosition().above(2)).is(FluidTags.WATER);
+                && (getState() == GojiState.SPAWN_WATER
+                || this.level().getFluidState(this.blockPosition().above(2)).is(FluidTags.WATER));
         if (wantSwim != isSwimMode()) {
             this.entityData.set(DATA_SWIM, wantSwim);
         }
@@ -764,7 +1062,7 @@ public class GojiEntity extends Monster implements GeoEntity {
         ClientboundSoundPacket packet = new ClientboundSoundPacket(BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
                 SoundSource.HOSTILE, this.getX(), this.getY(), this.getZ(), 1.0F, 1.0F, this.random.nextLong());
         for (ServerPlayer player : serverLevel.players()) {
-            if (player.distanceToSqr(this) <= radius * radius) {
+            if (player.distanceToSqr(this) <= radius * radius && !player.getTags().contains("no_theme")) {
                 player.connection.send(packet);
             }
         }
@@ -792,6 +1090,12 @@ public class GojiEntity extends Monster implements GeoEntity {
     @Override
     public float getVoicePitch() {
         return 0.6F + this.random.nextFloat() * 0.3F;
+    }
+
+    /** Water slows him down much less than a normal mob (Bedrock: underwater_movement 0.27). */
+    @Override
+    protected float getWaterSlowDown() {
+        return 0.92F;
     }
 
     @Override

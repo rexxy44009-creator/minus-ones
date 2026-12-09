@@ -8,6 +8,6 @@ public class GojiRenderer extends GeoEntityRenderer<GojiEntity> {
     public GojiRenderer(EntityRendererProvider.Context context) {
         super(context, new GojiModel());
         this.shadowRadius = 6.0F;
-        // Dorsal-plate glow layer (gojidraw_g_minus_zero_glow.png) is added in stage 3.
+        this.addRenderLayer(new GojiGlowLayer(this));
     }
 }

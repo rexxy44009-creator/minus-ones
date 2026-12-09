@@ -25,7 +25,7 @@ public class GojiWanderGoal extends Goal {
         if (goji.getTarget() != null || !goji.getState().canMove || goji.getRandom().nextInt(40) != 0) {
             return false;
         }
-        int r = GojiStats.WANDER_RADIUS;
+        int r = goji.isLeaving() ? 300 : GojiStats.WANDER_RADIUS;
         tx = goji.getX() + (goji.getRandom().nextDouble() * 2.0D - 1.0D) * r;
         tz = goji.getZ() + (goji.getRandom().nextDouble() * 2.0D - 1.0D) * r;
         ty = goji.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(tx), (int) Math.floor(tz));

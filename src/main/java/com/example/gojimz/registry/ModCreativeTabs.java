@@ -16,6 +16,12 @@ public class ModCreativeTabs {
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("itemGroup." + GojiMZMod.MODID + ".main"))
                     .icon(() -> new ItemStack(ModItems.GOJI_SPAWN_EGG.get()))
-                    .displayItems((params, output) -> output.accept(ModItems.GOJI_SPAWN_EGG.get()))
+                    .displayItems((params, output) -> {
+                        output.accept(ModItems.GOJI_SPAWN_EGG.get());
+                        output.accept(ModItems.AKIKO_DRAWING.get());
+                        output.accept(ModItems.DR_NODA_GLASSES.get());
+                        output.accept(ModItems.GODZILLA_FLASH.get());
+                        output.accept(ModItems.DORSAL_PLATE_SPECIMEN.get());
+                    })
                     .build());
 }

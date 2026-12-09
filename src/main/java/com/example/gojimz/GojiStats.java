@@ -57,7 +57,99 @@ public final class GojiStats {
     public static final int COLUMNS_PER_TICK = 450;
 
     // ---- heat ray (stage 3) ----
-    public static final boolean HEAT_RAY_ENABLED = false;
+    public static final boolean HEAT_RAY_ENABLED = true;
     public static final int HEAT_RAY_COOLDOWN_TICKS = 2000; // brun animation is 100 s long
     public static final float HEAT_RAY_CHANCE = 0.15F;
+
+    // ---- breath split (breath_split.js) ----
+    public static final int BREATH_FORWARD = 85;
+    public static final int BREATH_START_AT = 6;
+    public static final double BREATH_WIDTH_NEAR = 8;
+    public static final double BREATH_WIDTH_FAR = 24;
+    public static final int BREATH_HEIGHT = 60;
+    public static final int BREATH_DEPTH = 3;
+    public static final double BREATH_FRONT_SPEED = 5;
+    public static final int BREATH_DURATION_TICKS = 60;
+    public static final float BREATH_DAMAGE = 5_500_000F;
+    public static final double BREATH_PUSH_SIDE = 2.2;
+    public static final double BREATH_PUSH_UP = 0.7;
+    public static final int BREATH_DAMAGE_EVERY = 10;
+
+    // ---- nuke (minus_z_nuke.js + gojidraw_mz_nuke.mcfunction) ----
+    public static final float NUKE_DAMAGE = 5_500_000F;
+    public static final double NUKE_DAMAGE_RADIUS = 180;
+    public static final double NUKE_DAMAGE_UP = 15;
+    public static final int NUKE_FORWARD = 85;
+    public static final int NUKE_HOLE_RADIUS = 32;
+    public static final int NUKE_SHELL = 18;
+    public static final int NUKE_WATER_RADIUS = 80;
+    public static final double NUKE_EDGE_WOBBLE = 0.13;
+    public static final int NUKE_FLOOR_JITTER = 2;
+    public static final double NUKE_ZONE_BLUR = 7;
+    public static final int NUKE_COLUMNS_PER_TICK = 50;
+    public static final int NUKE_FIRE_COUNT = 180;
+    public static final int LEAF_RADIUS = 100;
+    public static final int LEAF_Y_DOWN = 60;
+    public static final int LEAF_Y_UP = 100;
+    public static final int LEAF_PER_TICK = 150;
+    public static final float SELF_INFLICT = 151_788F;       // health he loses by firing the nuke
+    public static final boolean KILLS_ENDER_DRAGONS = true;  // the nuke kills Ender Dragons within 300 blocks
+    public static final int POISON_TICKS = 230 * 20;
+    public static final int POISON_AMPLIFIER = 3;
+    public static final int EFFECT_RADIUS = 500;
+
+    // ---- fallout (nuke_fallout.js) ----
+    public static final int FALLOUT_RADIUS = 500;
+    public static final int FALLOUT_DURATION_TICKS = 20 * 90;
+    public static final int FALLOUT_REFRESH_TICKS = 40;
+    public static final float FALLOUT_FOG_END = 80.0F;
+
+    // ---- walking path (goji_path.js): he flattens everything in front of him ----
+    public static final boolean PATH_ENABLED = true;
+    public static final int PATH_RADIUS = 13;
+    public static final int PATH_HEIGHT = 34;
+    public static final double PATH_MIN_SPEED = 0.03D;
+    public static final int PATH_CLIMB_STEP = 2;
+
+    // ---- shore event: stay near the ocean as a survival player and he rises out of it ----
+    public static final boolean SHORE_ENABLED = true;
+    public static final int SHORE_RANGE = 24;                       // deep water this close counts as "near the shore"
+    public static final int SHORE_STAY_TICKS = 20 * 45;             // time you have to stay there
+    public static final int SHORE_WARNING_TICKS = 20 * 8;           // smoke rises from the water before he appears
+    public static final int SHORE_COOLDOWN_TICKS = 20 * 60 * 5;
+    public static final boolean RANDOM_OCEAN_ENABLED = false;       // the original rolled 50% every minute anywhere
+
+    // ---- ocean event lifecycle (minus_zero_attack.js) ----
+    public static final int OCEAN_MIN_DIST = 40;
+    public static final int OCEAN_MAX_DIST = 64;
+    public static final int OCEAN_TRIES = 30;
+    public static final int OCEAN_DEPTH = 8;
+    public static final int CHASE_RANGE = 70;
+    public static final int ESCAPE_RANGE = 60;
+    public static final int OMEN_AREA = 200;
+    public static final int OCEAN_IDLE_LIMIT = 20 * 60 * 6;
+    public static final int OCEAN_BREAK_RADIUS = 30;
+    public static final int OCEAN_BREAK_HEIGHT = 30;
+    public static final int DESPAWN_GRACE = 100;
+
+    // ---- omen / village event ----
+    public static final int VILLAGE_SCAN_EVERY = 40;
+    public static final int VILLAGE_SCAN_RANGE = 64;
+    public static final int BELL_RANGE = 48;
+    public static final int MIN_VILLAGERS = 2;
+    public static final int SAME_VILLAGE = 64;
+    public static final int VILLAGE_SPAWN_DISTANCE = 56;
+    public static final int VILLAGE_STAY_TICKS = 20 * 60;
+    public static final int VILLAGE_DESPAWN_DISTANCE = 150;
+    public static final int VILLAGE_DESPAWN_TIMEOUT = 20 * 60 * 5;
+    public static final boolean CONSUME_OMEN = false;
+
+    // ---- items ----
+    public static final float SPECIMEN_DEATH_CHANCE = 0.5F;
+    public static final int SPECIMEN_REGEN_AMPLIFIER = 2;
+    public static final int SPECIMEN_POISON_TICKS = 200;
+
+    // ---- random distant roar (random_ghidorah.js), heard by everyone ----
+    public static final int GHIDORAH_MIN_SECONDS = 150;
+    public static final int GHIDORAH_MAX_SECONDS = 210;
 }

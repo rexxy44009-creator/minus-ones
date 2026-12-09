@@ -1,6 +1,7 @@
 package com.example.gojimz;
 
 import com.example.gojimz.entity.GojiEntity;
+import com.example.gojimz.net.GojiNet;
 import com.example.gojimz.registry.ModCreativeTabs;
 import com.example.gojimz.registry.ModEntities;
 import com.example.gojimz.registry.ModItems;
@@ -16,6 +17,7 @@ public class GojiMZMod {
 
     public GojiMZMod() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
+        GojiNet.register();
         ModSounds.SOUNDS.register(bus);
         ModEntities.ENTITIES.register(bus);
         ModItems.ITEMS.register(bus);
