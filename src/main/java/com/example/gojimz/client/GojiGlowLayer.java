@@ -50,20 +50,20 @@ public class GojiGlowLayer extends GeoRenderLayer<GojiEntity> {
         getRenderer().reRender(bakedModel, poseStack, bufferSource, animatable, glowType,
                 bufferSource.getBuffer(glowType), partialTick, LightTexture.FULL_BRIGHT,
                 OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
-        showAll(bakedModel.getTopLevelBones());
+        bone.setHidden(!visible.contains(bone.getName()));
     }
 
     /** Hide the bone itself (not its children) unless it is in the visible set. */
     private static void applyVisibility(List<GeoBone> bones, Set<String> visible) {
         for (GeoBone bone : bones) {
-            bone.setHidden(!visible.contains(bone.getName()), false);
+            bone.setHidden(!visible.contains(bone.getName()));
             applyVisibility(bone.getChildBones(), visible);
         }
     }
 
     private static void showAll(List<GeoBone> bones) {
         for (GeoBone bone : bones) {
-            bone.setHidden(false, false);
+            bone.setHidden(false);
             showAll(bone.getChildBones());
         }
     }
